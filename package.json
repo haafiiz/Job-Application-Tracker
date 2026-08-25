@@ -1,0 +1,13 @@
+{
+  "name": "job-application-tracker-phase-1",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A responsive, installable job application tracker with a dependency-free REST API.",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

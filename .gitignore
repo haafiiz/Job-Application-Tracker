@@ -1,0 +1,23 @@
+
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+
+# Local application data
+data/*.sqlite
+data/*.sqlite-*
+data/applications.json
+
+# Logs
+*.log
+
+# Editor settings
+.vscode/
+.idea/

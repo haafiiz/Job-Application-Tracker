@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14213d" />
+    <meta name="description" content="A personal job application tracker" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css?v=3" />
+    <title>Job Application Tracker</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <a href="#dashboard" class="brand" data-nav="dashboard"><span class="brand-mark">H</span><span>Jobs</span></a>
+        <nav class="nav-list">
+          <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Dashboard</button>
+          <button class="nav-link" data-view="applications"><span class="nav-icon">▤</span>Applications</button>
+          <button class="nav-link nav-add" data-view="add"><span class="nav-icon">＋</span>Add application</button>
+        </nav>
+        <div class="sidebar-footer">
+          <button class="nav-link" data-view="reminders"><span class="nav-icon">◷</span>Reminders</button>
+          <button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
+          <p class="sidebar-note">A focused workspace for your next move.</p>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="topbarEyebrow">YOUR JOB SEARCH, ORGANIZED</p>
+            <h1 id="pageTitle">Good morning.</h1>
+          </div>
+          <div class="topbar-actions">
+            <button class="icon-button notification-toggle" aria-label="Check reminders" title="Check reminders">◌<span class="notification-dot" id="notification-dot" hidden></span></button>
+            <button class="primary-button compact" data-view="add"><span>＋</span> Add application</button>
+          </div>
+        </header>
+
+        <section id="view-dashboard" class="view active" aria-labelledby="pageTitle">
+          <div class="dashboard-intro">
+            <p>Here’s a clear picture of your application journey.</p>
+            <div class="date-pill" id="todayLabel"></div>
+          </div>
+          <div class="summary-grid" id="summaryGrid" aria-live="polite"></div>
+          <div class="dashboard-main-grid">
+            <section class="panel status-panel">
+              <div class="panel-heading"><div><p class="section-kicker">APPLICATIONS</p><h2>Status overview</h2></div><button class="text-button" data-view="applications">View all <span>→</span></button></div>
+              <div class="status-visual" id="statusOverview"></div>
+            </section>
+            <section class="panel reminders-panel">
+              <div class="panel-heading"><div><p class="section-kicker">STAY ON TRACK</p><h2>Upcoming reminders</h2></div><button class="text-button" data-view="reminders">All reminders <span>→</span></button></div>
+              <div id="dashboardReminders"></div>
+            </section>
+          </div>
+          <div class="dashboard-bottom-grid">
+            <section class="panel recent-panel">
+              <div class="panel-heading"><div><p class="section-kicker">JUST ADDED</p><h2>Recent applications</h2></div><button class="text-button" data-view="applications">Open list <span>→</span></button></div>
+              <div class="recent-table-wrap"><table class="recent-table"><thead><tr><th>Company</th><th>Role</th><th>Applied</th><th>Status</th><th></th></tr></thead><tbody id="recentApplications"></tbody></table></div>
+            </section>
+            <section class="panel insights-panel">
+              <div class="panel-heading"><div><p class="section-kicker">WHERE YOU'RE AIMING</p><h2>Application mix</h2></div></div>
+              <div class="insight-tabs"><button class="insight-tab active" data-insight="roles">Roles</button><button class="insight-tab" data-insight="locations">Locations</button><button class="insight-tab" data-insight="portals">Portals</button></div>
+              <div id="insightsList"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-applications" class="view" aria-label="Job applications">
+          <div class="page-heading-row"><div><p class="eyebrow">YOUR PIPELINE</p><h1>Job applications</h1><p class="page-description">Keep every opportunity and follow-up in one calm, useful view.</p></div><button class="primary-button" data-view="add"><span>＋</span> Add application</button></div>
+          <section class="filter-panel">
+            <label class="search-field"><span>⌕</span><input id="searchInput" type="search" placeholder="Search company, role, or job ID" autocomplete="off" /></label>
+            <button class="filter-button" id="filtersButton" aria-expanded="false">Filters <span id="filterCount"></span><span>⌄</span></button>
+            <label class="sort-field">Sort by <select id="sortSelect"><option value="date_applied:desc">Newest applied</option><option value="date_applied:asc">Oldest applied</option><option value="company_name:asc">Company A–Z</option><option value="job_role:asc">Role A–Z</option><option value="reminder_date:asc">Reminder date</option><option value="status:asc">Status</option></select></label>
+          </section>
+          <section class="filter-drawer" id="filterDrawer" hidden>
+            <div class="filter-grid">
+              <label>Status<select id="filterStatus"><option value="">All statuses</option></select></label>
+              <label>Location<select id="filterLocation"><option value="">All locations</option></select></label>
+              <label>Job role<select id="filterRole"><option value="">All roles</option></select></label>
+              <label>Portal<select id="filterPortal"><option value="">All portals</option></select></label>
+              <label>Applied from<input id="filterFrom" type="date" /></label>
+              <label>Applied to<input id="filterTo" type="date" /></label>
+            </div>
+            <button class="text-button reset-filters" id="resetFilters">Clear filters</button>
+          </section>
+          <div class="list-meta"><span id="applicationCount"></span><span class="keyboard-tip">Click a row to view details</span></div>
+          <section class="applications-table-panel" id="applicationsList"></section>
+        </section>
+
+        <section id="view-add" class="view" aria-label="Add job application">
+          <div class="form-layout">
+            <div class="form-copy"><p class="eyebrow">NEW OPPORTUNITY</p><h1>Add an application</h1><p>Save the essentials now. You can always add more context as the conversation unfolds.</p><div class="form-side-card"><span class="side-card-icon">✦</span><h3>Make the follow-up easy</h3><p>A reminder helps turn a good application into a timely conversation.</p></div></div>
+            <section class="form-card"><form id="applicationForm" novalidate>
+              <div class="form-card-header"><div><h2 id="formTitle">Application details</h2><p id="formSubtitle">Fields marked <b>*</b> are required.</p></div><button class="icon-button close-form" type="button" data-view="applications" aria-label="Cancel">×</button></div>
+              <div id="formError" class="form-error" role="alert" hidden></div>
+              <input type="hidden" id="applicationId" />
+              <div class="form-grid">
+                <label class="form-field required">Date applied<input id="dateApplied" name="date_applied" type="date" required /><span class="field-error"></span></label>
+                <label class="form-field required">Company name<input id="companyName" name="company_name" type="text" placeholder="e.g. Northstar Labs" required maxlength="120" /><span class="field-error"></span></label>
+                <label class="form-field">Job ID<input id="jobId" name="job_id" type="text" placeholder="e.g. QA-1024" maxlength="80" /><span class="field-error"></span></label>
+                <label class="form-field required">Job role<input id="jobRole" name="job_role" type="text" placeholder="e.g. QA Automation Engineer" required maxlength="120" /><span class="field-error"></span></label>
+                <label class="form-field required">Location<input id="location" name="location" type="text" placeholder="e.g. Bangalore or Remote" required maxlength="120" /><span class="field-error"></span></label>
+                <label class="form-field required">Current status<select id="status" name="status" required></select><span class="field-error"></span></label>
+                <label class="form-field required">Portal applied<select id="portal" name="portal_applied" required></select><span class="field-error"></span></label>
+                <label class="form-field other-portal" id="otherPortalField" hidden>Portal name<input id="portalCustom" name="portal_custom" type="text" placeholder="Where did you apply?" maxlength="100" /><span class="field-error"></span></label>
+                <label class="form-field reminder-field">Reminder date <span class="field-hint">Optional</span><input id="reminderDate" name="reminder_date" type="date" /><span class="field-error"></span></label>
+              </div>
+              <div class="form-actions"><button type="button" class="secondary-button" data-view="applications">Cancel</button><button type="submit" class="primary-button" id="saveApplication">Save application</button></div>
+            </form></section>
+          </div>
+        </section>
+
+        <section id="view-details" class="view" aria-label="Application details">
+          <button class="back-button" data-view="applications">← Back to applications</button>
+          <div id="detailsContent"></div>
+        </section>
+
+        <section id="view-reminders" class="view" aria-label="Upcoming reminders">
+          <div class="page-heading-row"><div><p class="eyebrow">FOLLOW-UP QUEUE</p><h1>Upcoming reminders</h1><p class="page-description">The next useful nudge is always within reach.</p></div><button class="secondary-button" id="requestNotifications">Enable web alerts</button></div>
+          <section class="reminders-page-list" id="remindersList"></section>
+        </section>
+
+        <section id="view-settings" class="view" aria-label="Settings">
+          <div class="settings-layout"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="page-description">Control how Jobwise keeps you on track.</p></div><section class="settings-card"><div><h2>Reminder alerts</h2><p>Receive a browser notification when a follow-up is due. Native mobile push can use the same reminder API when a mobile client is added.</p></div><button class="primary-button" id="settingsNotifications">Enable notifications</button><p class="notification-status" id="notificationStatus"></p></section><section class="settings-card muted"><div><h2>Data</h2><p>Your Phase 1 data is kept in this app’s local database file. The REST API is ready to be shared by a web client and a future native mobile client.</p></div></section></div>
+        </section>
+      </main>
+
+      <nav class="mobile-nav" aria-label="Mobile navigation">
+        <button class="mobile-nav-link active" data-view="dashboard"><span>⌂</span>Home</button>
+        <button class="mobile-nav-link" data-view="applications"><span>▤</span>Applications</button>
+        <button class="mobile-nav-link mobile-add" data-view="add" aria-label="Add application"><span>＋</span></button>
+        <button class="mobile-nav-link" data-view="reminders"><span>◷</span>Reminders</button>
+        <button class="mobile-nav-link" data-view="settings"><span>⚙</span>Settings</button>
+      </nav>
+    </div>
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+    <div class="modal-backdrop" id="confirmModal" hidden><section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><p class="section-kicker">DELETE APPLICATION</p><h2 id="confirmTitle">Remove this application?</h2><p id="confirmText">This can’t be undone.</p><div class="form-actions"><button class="secondary-button" id="cancelDelete">Cancel</button><button class="danger-button" id="confirmDelete">Delete application</button></div></section></div>
+    <script src="/app.js?v=3" defer></script>
+  </body>
+</html>

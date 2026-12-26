@@ -1,4 +1,10 @@
+
 const state = {
+  session: {
+    demoMode: false,
+    sessionTimeoutMinutes: null,
+    maxApplications: null
+  },
   options: { statuses: [], portals: [] },
   dashboard: null,
   applications: [],
@@ -9,25 +15,43 @@ const state = {
   dueIds: new Set()
 };
 
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const API = '/api';
 
+
 async function api(path, options = {}) {
   const response = await fetch(`${API}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...options,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
   });
+
   const contentType = response.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await response.json() : {};
+
+  const data = contentType.includes('application/json')
+    ? await response.json()
+    : {};
+
   if (!response.ok) {
-    const error = new Error(data.message || 'Something went wrong. Please try again.');
+    const error = new Error(
+      data.message || 'Something went wrong. Please try again.'
+    );
+
     error.data = data;
     error.status = response.status;
+
     throw error;
   }
+
   return data;
 }
+
 
 function formatDate(value, options = { day: 'numeric', month: 'short', year: 'numeric' }) {
   if (!value) return '—';
@@ -75,9 +99,36 @@ function showToast(message, type = '') {
   window.setTimeout(() => toast.remove(), 4200);
 }
 
-function setPageTitle(view) {
-  const topbar = { dashboard: ['YOUR JOB SEARCH, ORGANIZED', 'Good morning.'], applications: ['YOUR PIPELINE', 'Job applications'], add: ['NEW OPPORTUNITY', state.selected ? 'Edit application' : 'Add application'], details: ['APPLICATION DETAILS', 'Opportunity overview'], reminders: ['FOLLOW-UP QUEUE', 'Upcoming reminders'], settings: ['PREFERENCES', 'Settings'] }[view];
+function setPageTitle(view, application = null) {
+  const topbar = {
+    dashboard: [
+      'YOUR JOB SEARCH, ORGANIZED',
+      'Good morning.'
+    ],
+    applications: [
+      'YOUR PIPELINE',
+      'Job applications'
+    ],
+    add: [
+      application ? 'UPDATE OPPORTUNITY' : 'NEW OPPORTUNITY',
+      application ? 'Edit application' : 'Add application'
+    ],
+    details: [
+      'APPLICATION DETAILS',
+      'Opportunity overview'
+    ],
+    reminders: [
+      'FOLLOW-UP QUEUE',
+      'Upcoming reminders'
+    ],
+    settings: [
+      'PREFERENCES',
+      'Settings'
+    ]
+  }[view];
+
   if (!topbar) return;
+
   $('#topbarEyebrow').textContent = topbar[0];
   $('#pageTitle').textContent = topbar[1];
 }
@@ -91,7 +142,7 @@ async function showView(view, { application = null } = {}) {
   if (view === 'details' && application) state.selected = application;
   $$('.view').forEach((section) => section.classList.toggle('active', section.id === `view-${view}`));
   setActiveNav(view);
-  setPageTitle(view);
+  setPageTitle(view, application);
   history.replaceState(null, '', `#${view}`);
   if (view === 'dashboard') await refreshDashboard();
   if (view === 'applications') await loadApplications();
@@ -222,6 +273,17 @@ function prepareForm(application = null) {
   form.reset();
   clearFormErrors();
   $('#applicationId').value = application?.id || '';
+  $('#formEyebrow').textContent = application
+    ? 'UPDATE OPPORTUNITY'
+    : 'NEW OPPORTUNITY';
+
+  $('#formHeading').textContent = application
+    ? 'Edit an application'
+    : 'Add an application';
+
+  $('#formDescription').textContent = application
+    ? 'Update your application details and keep your job search on track.'
+    : 'Save the essentials now. You can always add more context as the conversation unfolds.';
   $('#formTitle').textContent = application ? 'Edit application' : 'Application details';
   $('#formSubtitle').textContent = application ? 'Keep this opportunity accurate and up to date.' : 'Fields marked * are required.';
   $('#saveApplication').textContent = application ? 'Save changes' : 'Save application';
@@ -285,6 +347,7 @@ async function saveApplication(event) {
   try {
     const application = await api(id ? `/applications/${id}` : '/applications', { method: id ? 'PUT' : 'POST', body: JSON.stringify(formPayload()) });
     showToast(`${application.company_name} has been ${id ? 'updated' : 'added'} to your tracker.`, 'success');
+    await populateFilters();
     await showView('applications');
     await refreshDashboard();
   } catch (error) {
@@ -330,41 +393,114 @@ async function loadRemindersPage() {
   }
 }
 
+
 function askForNotifications() {
+  if (state.session.demoMode) {
+    showToast('Browser notifications are disabled in demo mode.');
+    return;
+  }
+
   if (!('Notification' in window)) {
     showToast('Browser notifications are not available here.', 'error');
     return;
   }
+
   Notification.requestPermission().then((permission) => {
     updateNotificationStatus();
-    if (permission === 'granted') showToast('Web reminder alerts are enabled.', 'success');
-    else showToast('Notifications are off. You can change this in browser settings.', 'error');
-  }).catch(() => showToast('Could not update notification permission.', 'error'));
+
+    if (permission === 'granted') {
+      showToast('Web reminder alerts are enabled.', 'success');
+    } else {
+      showToast(
+        'Notifications are off. You can change this in browser settings.',
+        'error'
+      );
+    }
+  }).catch(() => {
+    showToast('Could not update notification permission.', 'error');
+  });
 }
 
+
+
 function updateNotificationStatus() {
+  if (state.session.demoMode) {
+    $('#notificationStatus').textContent =
+      'Browser notifications are disabled in demo mode. ' +
+      'You can still explore reminders within the application.';
+
+    $('#settingsNotifications').textContent =
+      'Unavailable in demo mode';
+
+    $('#settingsNotifications').disabled = true;
+
+    return;
+  }
+
   const available = 'Notification' in window;
-  const permission = available ? Notification.permission : 'unsupported';
-  const message = permission === 'granted' ? 'Web alerts are enabled.' : permission === 'denied' ? 'Web alerts are blocked by your browser.' : 'Web alerts are not enabled yet.';
+  const permission = available
+    ? Notification.permission
+    : 'unsupported';
+
+  const message = permission === 'granted'
+    ? 'Web alerts are enabled.'
+    : permission === 'denied'
+      ? 'Web alerts are blocked by your browser.'
+      : 'Web alerts are not enabled yet.';
+
   $('#notificationStatus').textContent = message;
-  $('#settingsNotifications').textContent = permission === 'granted' ? 'Notifications enabled' : 'Enable notifications';
-  $('#settingsNotifications').disabled = permission === 'granted' || !available;
+
+  $('#settingsNotifications').textContent =
+    permission === 'granted'
+      ? 'Notifications enabled'
+      : 'Enable notifications';
+
+  $('#settingsNotifications').disabled =
+    permission === 'granted' || !available;
 }
+
 
 async function checkDueReminders({ announce = false } = {}) {
   try {
     const items = await api('/reminders/due');
+
     $('#notification-dot').hidden = !items.length;
+
     for (const item of items) {
+      const message =
+        `Reminder: Follow up on your ${item.job_role} ` +
+        `application at ${item.company_name}.`;
+
+      if (state.session.demoMode) {
+        if (announce) showToast(message);
+        continue;
+      }
+
       if (!state.dueIds.has(item.id)) {
         state.dueIds.add(item.id);
-        const message = `Reminder: Follow up on your ${item.job_role} application at ${item.company_name}.`;
+
         if (announce) showToast(message);
-        if ('Notification' in window && Notification.permission === 'granted') new Notification('Jobwise reminder', { body: message });
+
+        if (
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          new Notification('Jobwise reminder', {
+            body: message
+          });
+        }
       }
     }
-  } catch { /* Network errors are surfaced by the next page request. */ }
+
+    if (state.session.demoMode && announce && !items.length) {
+      showToast('No reminders are due. You’re all caught up.');
+    }
+  } catch (error) {
+    if (announce) showToast(error.message, 'error');
+  }
 }
+
+
 
 function confirmDelete(id) {
   state.deleteId = id;
@@ -380,6 +516,7 @@ async function deleteApplication() {
     $('#confirmModal').hidden = true;
     state.deleteId = null;
     showToast('Application deleted.', 'success');
+    await populateFilters();
     await showView('applications');
     await refreshDashboard();
   } catch (error) {
@@ -413,6 +550,10 @@ function bindEvents() {
     }
     if (event.target.id === 'updateStatus') await updateStatus(event.target.dataset.id);
   });
+  $('#resetDemoWorkspace').addEventListener(
+    'click',
+    resetDemoWorkspace
+  );
   $('#applicationForm').addEventListener('submit', saveApplication);
   $('#portal').addEventListener('change', toggleOtherPortal);
   $('#searchInput').addEventListener('input', debounce(loadApplications));
@@ -428,8 +569,79 @@ function bindEvents() {
   $('#confirmModal').addEventListener('click', (event) => { if (event.target.id === 'confirmModal') { $('#confirmModal').hidden = true; state.deleteId = null; } });
 }
 
+
+function configureDemoMode() {
+  const banner = $('#demoBanner');
+
+  banner.hidden = !state.session.demoMode;
+
+  if (!state.session.demoMode) return;
+
+  const { sessionTimeoutMinutes, maxApplications } = state.session;
+
+  $('#demoLimits').textContent =
+    `${sessionTimeoutMinutes}-minute inactivity timeout · ` +
+    `Maximum ${maxApplications} applications`;
+
+  $('#dataStorageDescription').textContent =
+    'Your demo workspace is stored temporarily in memory. ' +
+    `It expires after ${sessionTimeoutMinutes} minutes of inactivity ` +
+    'and may be cleared when the server restarts. ' +
+    'You can restore the original sample data using Reset workspace.';
+
+  $('#requestNotifications').disabled = true;
+
+  $('#requestNotifications').textContent =
+    'Alerts disabled in demo';
+
+  updateNotificationStatus();
+}
+
+
+
+async function resetDemoWorkspace() {
+  if (!state.session.demoMode) return;
+
+  const confirmed = window.confirm(
+    'Reset your demo workspace?\n\n' +
+    'All your changes will be removed and the original ' +
+    'sample applications will be restored.'
+  );
+
+  if (!confirmed) return;
+
+  const button = $('#resetDemoWorkspace');
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = 'Resetting...';
+
+  try {
+    await api('/demo/reset', {
+      method: 'POST'
+    });
+  } catch (error) {
+    showToast(error.message, 'error');
+
+    button.disabled = false;
+    button.textContent = originalText;
+
+    return;
+  }
+
+  // Reload the workspace and clear stale frontend state.
+  window.location.hash = '#dashboard';
+  window.location.reload();
+}
+
+
 async function initialize() {
   try {
+    // Establish the visitor session before loading application data.
+    state.session = await api('/session');
+
+    configureDemoMode();
+
     state.options = await api('/options');
     $('#status').innerHTML = state.options.statuses.map((status) => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('');
     $('#portal').innerHTML = state.options.portals.map((portal) => `<option value="${escapeHtml(portal)}">${escapeHtml(portal)}</option>`).join('');
@@ -440,10 +652,19 @@ async function initialize() {
     const initial = location.hash.replace('#', '');
     if (['applications', 'add', 'reminders', 'settings'].includes(initial)) await showView(initial);
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-    window.setInterval(() => checkDueReminders(), 60 * 60 * 1000);
+    if (!state.session.demoMode) {
+      window.setInterval(
+        () => checkDueReminders(),
+        60 * 60 * 1000
+      );
+    }
   } catch (error) {
     showToast(`Could not connect to your tracker: ${error.message}`, 'error');
   }
 }
+
+
+
+
 
 initialize();

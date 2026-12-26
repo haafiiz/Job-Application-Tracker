@@ -6,16 +6,21 @@
     <meta name="theme-color" content="#14213d" />
     <meta name="description" content="A personal job application tracker" />
     <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=3" />
+    <link rel="stylesheet" href="/styles.css?v=5" />
     <title>Job Application Tracker</title>
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar" aria-label="Primary navigation">
-        <a href="#dashboard" class="brand" data-nav="dashboard"><span class="brand-mark">H</span><span>Jobs</span></a>
+       <a href="#dashboard" class="brand" data-view="dashboard" aria-label="Go to dashboard">
+          <span class="brand-mark">H</span>
+          <span>Jobs</span>
+        </a>
         <nav class="nav-list">
           <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Dashboard</button>
           <button class="nav-link" data-view="applications"><span class="nav-icon">▤</span>Applications</button>
@@ -39,6 +44,38 @@
             <button class="primary-button compact" data-view="add"><span>＋</span> Add application</button>
           </div>
         </header>
+
+
+        <section
+          id="demoBanner"
+          class="demo-banner"
+          aria-labelledby="demoBannerTitle"
+          hidden
+        >
+          <div class="demo-banner-content">
+            <span class="demo-badge">LIVE DEMO</span>
+
+            <h2 id="demoBannerTitle">Explore JobWise</h2>
+
+            <p>
+              This interactive demo uses fictional sample data.
+              Your workspace is temporary and isolated from
+              other visitors. Please do not enter personal
+              or confidential information.
+            </p>
+
+            <p id="demoLimits" class="demo-limits"></p>
+          </div>
+
+          <button
+            type="button"
+            class="secondary-button demo-reset-button"
+            id="resetDemoWorkspace"
+          >
+            ↻ Reset workspace
+          </button>
+        </section>
+
 
         <section id="view-dashboard" class="view active" aria-labelledby="pageTitle">
           <div class="dashboard-intro">
@@ -93,21 +130,78 @@
 
         <section id="view-add" class="view" aria-label="Add job application">
           <div class="form-layout">
-            <div class="form-copy"><p class="eyebrow">NEW OPPORTUNITY</p><h1>Add an application</h1><p>Save the essentials now. You can always add more context as the conversation unfolds.</p><div class="form-side-card"><span class="side-card-icon">✦</span><h3>Make the follow-up easy</h3><p>A reminder helps turn a good application into a timely conversation.</p></div></div>
+            <div class="form-copy">
+              <p class="eyebrow" id="formEyebrow">NEW OPPORTUNITY</p>
+              <h1 id="formHeading">Add an application</h1>
+              <p id="formDescription">
+                Save the essentials now. You can always add more
+                context as the conversation unfolds.
+              </p>
+              <div class="form-side-card"><span class="side-card-icon">✦</span><h3>Make the follow-up easy</h3><p>A reminder helps turn a good application into a timely conversation.</p></div></div>
             <section class="form-card"><form id="applicationForm" novalidate>
               <div class="form-card-header"><div><h2 id="formTitle">Application details</h2><p id="formSubtitle">Fields marked <b>*</b> are required.</p></div><button class="icon-button close-form" type="button" data-view="applications" aria-label="Cancel">×</button></div>
               <div id="formError" class="form-error" role="alert" hidden></div>
               <input type="hidden" id="applicationId" />
               <div class="form-grid">
-                <label class="form-field required">Date applied<input id="dateApplied" name="date_applied" type="date" required /><span class="field-error"></span></label>
-                <label class="form-field required">Company name<input id="companyName" name="company_name" type="text" placeholder="e.g. Northstar Labs" required maxlength="120" /><span class="field-error"></span></label>
-                <label class="form-field">Job ID<input id="jobId" name="job_id" type="text" placeholder="e.g. QA-1024" maxlength="80" /><span class="field-error"></span></label>
-                <label class="form-field required">Job role<input id="jobRole" name="job_role" type="text" placeholder="e.g. QA Automation Engineer" required maxlength="120" /><span class="field-error"></span></label>
-                <label class="form-field required">Location<input id="location" name="location" type="text" placeholder="e.g. Bangalore or Remote" required maxlength="120" /><span class="field-error"></span></label>
-                <label class="form-field required">Current status<select id="status" name="status" required></select><span class="field-error"></span></label>
-                <label class="form-field required">Portal applied<select id="portal" name="portal_applied" required></select><span class="field-error"></span></label>
-                <label class="form-field other-portal" id="otherPortalField" hidden>Portal name<input id="portalCustom" name="portal_custom" type="text" placeholder="Where did you apply?" maxlength="100" /><span class="field-error"></span></label>
-                <label class="form-field reminder-field">Reminder date <span class="field-hint">Optional</span><input id="reminderDate" name="reminder_date" type="date" /><span class="field-error"></span></label>
+                <label class="form-field required">
+                  <span class="field-label">Date applied</span>
+                  <input id="dateApplied" name="date_applied" type="date" required />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field required">
+                  <span class="field-label">Company name</span>
+                  <input id="companyName" name="company_name" type="text"
+                    placeholder="e.g. Northstar Labs" required maxlength="120" />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">Job ID</span>
+                  <input id="jobId" name="job_id" type="text"
+                    placeholder="e.g. QA-1024" maxlength="80" />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field required">
+                  <span class="field-label">Job role</span>
+                  <input id="jobRole" name="job_role" type="text"
+                    placeholder="e.g. QA Automation Engineer" required maxlength="120" />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field required">
+                  <span class="field-label">Location</span>
+                  <input id="location" name="location" type="text"
+                    placeholder="e.g. Bangalore or Remote" required maxlength="120" />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field required">
+                  <span class="field-label">Current status</span>
+                  <select id="status" name="status" required></select>
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field required">
+                  <span class="field-label">Portal applied</span>
+                  <select id="portal" name="portal_applied" required></select>
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field other-portal" id="otherPortalField" hidden>
+                  <span class="field-label">Portal name</span>
+                  <input id="portalCustom" name="portal_custom" type="text"
+                    placeholder="Where did you apply?" maxlength="100" />
+                  <span class="field-error"></span>
+                </label>
+
+                <label class="form-field reminder-field">
+                  <span class="field-label">Reminder date</span>
+                  <span class="field-hint">Optional</span>
+                  <input id="reminderDate" name="reminder_date" type="date" />
+                  <span class="field-error"></span>
+                </label>
               </div>
               <div class="form-actions"><button type="button" class="secondary-button" data-view="applications">Cancel</button><button type="submit" class="primary-button" id="saveApplication">Save application</button></div>
             </form></section>
@@ -125,7 +219,14 @@
         </section>
 
         <section id="view-settings" class="view" aria-label="Settings">
-          <div class="settings-layout"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="page-description">Control how Jobwise keeps you on track.</p></div><section class="settings-card"><div><h2>Reminder alerts</h2><p>Receive a browser notification when a follow-up is due. Native mobile push can use the same reminder API when a mobile client is added.</p></div><button class="primary-button" id="settingsNotifications">Enable notifications</button><p class="notification-status" id="notificationStatus"></p></section><section class="settings-card muted"><div><h2>Data</h2><p>Your Phase 1 data is kept in this app’s local database file. The REST API is ready to be shared by a web client and a future native mobile client.</p></div></section></div>
+          <div class="settings-layout"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="page-description">Control how Jobwise keeps you on track.</p></div><section class="settings-card"><div><h2>Reminder alerts</h2><p>Receive a browser notification when a follow-up is due. Native mobile push can use the same reminder API when a mobile client is added.</p></div><button class="primary-button" id="settingsNotifications">Enable notifications</button><p class="notification-status" id="notificationStatus"></p></section><section class="settings-card muted"><div><h2>Data</h2><p id="dataStorageDescription">
+                  Your Phase 1 data is kept in this app’s local database file.
+                  The REST API is ready to be shared by a web client and a
+                  future native mobile client.
+                </p>
+              </div>
+            </section>
+          </div>
         </section>
       </main>
 
@@ -139,6 +240,6 @@
     </div>
     <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
     <div class="modal-backdrop" id="confirmModal" hidden><section class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><p class="section-kicker">DELETE APPLICATION</p><h2 id="confirmTitle">Remove this application?</h2><p id="confirmText">This can’t be undone.</p><div class="form-actions"><button class="secondary-button" id="cancelDelete">Cancel</button><button class="danger-button" id="confirmDelete">Delete application</button></div></section></div>
-    <script src="/app.js?v=3" defer></script>
+    <script src="/app.js?v=5" defer></script>
   </body>
 </html>

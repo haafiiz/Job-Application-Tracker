@@ -5,6 +5,58 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const PORT = Number(process.env.PORT || 4173);
+const DEMO_MODE = process.env.DEMO_MODE === 'true';
+
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+// Never expose the unauthenticated personal tracker in production.
+if (IS_PRODUCTION && !DEMO_MODE) {
+  throw new Error(
+    'Production deployments must run with DEMO_MODE=true.'
+  );
+}
+
+const TRUSTED_ORIGINS = new Set(
+  IS_PRODUCTION
+    ? []
+    : [
+        `http://localhost:${PORT}`,
+        `http://127.0.0.1:${PORT}`
+      ]
+);
+
+const configuredOrigin =
+  process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+
+if (configuredOrigin) {
+  const parsedOrigin = new URL(configuredOrigin);
+
+  if (!['http:', 'https:'].includes(parsedOrigin.protocol)) {
+    throw new Error('Invalid public origin protocol.');
+  }
+
+  if (IS_PRODUCTION && parsedOrigin.protocol !== 'https:') {
+    throw new Error('Production public origin must use HTTPS.');
+  }
+
+  TRUSTED_ORIGINS.add(parsedOrigin.origin);
+}
+
+if (IS_PRODUCTION && TRUSTED_ORIGINS.size === 0) {
+  throw new Error('Production public origin is not configured.');
+}
+
+const MUTATING_METHODS = new Set([
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE'
+]);
+
+const DEMO_SESSION_TTL = 30 * 60 * 1000;
+const MAX_DEMO_SESSIONS = 100;
+const MAX_DEMO_APPLICATIONS = 100;
+
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
@@ -14,6 +66,7 @@ const STATUSES = ['Applied', 'Under Review', 'Shortlisted', 'Interview', 'Offer'
 const PORTALS = ['LinkedIn', 'Naukri', 'Indeed', 'Glassdoor', 'Company Website', 'Referral', 'Other'];
 const ACTIVE_STATUSES = new Set(['Applied', 'Under Review', 'Shortlisted', 'Interview']);
 let database;
+const demoSessions = new Map();
 
 function dateOnly(date) {
   return date.toISOString().slice(0, 10);
@@ -52,11 +105,9 @@ function seedApplications() {
   }));
 }
 
-async function ensureDatabase() {
-  await mkdir(DATA_DIR, { recursive: true });
-  if (database) return;
-  database = new DatabaseSync(DATABASE_FILE);
-  database.exec(`
+
+function initializeSchema(db) {
+  db.exec(`
     CREATE TABLE IF NOT EXISTS job_applications (
       id TEXT PRIMARY KEY,
       date_applied TEXT NOT NULL,
@@ -71,40 +122,242 @@ async function ensureDatabase() {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_job_applications_date_applied ON job_applications(date_applied);
-    CREATE INDEX IF NOT EXISTS idx_job_applications_reminder_date ON job_applications(reminder_date);
+
+    CREATE INDEX IF NOT EXISTS idx_job_applications_date_applied
+      ON job_applications(date_applied);
+
+    CREATE INDEX IF NOT EXISTS idx_job_applications_reminder_date
+      ON job_applications(reminder_date);
   `);
-  const { count } = database.prepare('SELECT COUNT(*) AS count FROM job_applications').get();
-  if (count === 0) {
-    let initial = [];
-    try {
-      const legacy = JSON.parse(await readFile(DATA_FILE, 'utf8'));
-      if (Array.isArray(legacy)) initial = legacy;
-    } catch { /* A fresh install has no legacy data file. */ }
-    const rows = initial.length ? initial : seedApplications();
-    const insert = database.prepare(`INSERT INTO job_applications
-      (id, date_applied, company_name, job_id, job_role, location, status, portal_applied, portal_custom, reminder_date, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    database.exec('BEGIN');
-    try {
-      rows.forEach((item) => insert.run(item.id || randomUUID(), item.date_applied, item.company_name, item.job_id || '', item.job_role, item.location, item.status, item.portal_applied, item.portal_custom || '', item.reminder_date || '', item.created_at || new Date().toISOString(), item.updated_at || new Date().toISOString()));
-      database.exec('COMMIT');
-    } catch (error) {
-      database.exec('ROLLBACK');
-      throw error;
+}
+
+function insertApplicationRows(db, rows) {
+  const insert = db.prepare(`
+    INSERT INTO job_applications (
+      id, date_applied, company_name, job_id,
+      job_role, location, status, portal_applied,
+      portal_custom, reminder_date, created_at, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  rows.forEach((item) => {
+    insert.run(
+      item.id || randomUUID(),
+      item.date_applied,
+      item.company_name,
+      item.job_id || '',
+      item.job_role,
+      item.location,
+      item.status,
+      item.portal_applied,
+      item.portal_custom || '',
+      item.reminder_date || '',
+      item.created_at || new Date().toISOString(),
+      item.updated_at || new Date().toISOString()
+    );
+  });
+}
+
+function insertApplications(db, rows) {
+  db.exec('BEGIN');
+
+  try {
+    insertApplicationRows(db, rows);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+async function ensureDatabase() {
+  if (database) return database;
+
+  await mkdir(DATA_DIR, { recursive: true });
+
+  if (database) return database;
+
+  const db = new DatabaseSync(DATABASE_FILE);
+
+  try {
+    initializeSchema(db);
+
+    const { count } = db.prepare(
+      'SELECT COUNT(*) AS count FROM job_applications'
+    ).get();
+
+    if (count === 0) {
+      let initial = [];
+
+      try {
+        const legacy = JSON.parse(
+          await readFile(DATA_FILE, 'utf8')
+        );
+
+        if (Array.isArray(legacy)) initial = legacy;
+      } catch {
+        // A fresh install has no legacy data file.
+      }
+
+      const rows = initial.length
+        ? initial
+        : seedApplications();
+
+      insertApplications(db, rows);
+    }
+
+    database = db;
+    return database;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+
+function createDemoDatabase() {
+  const db = new DatabaseSync(':memory:');
+
+  try {
+    initializeSchema(db);
+    insertApplications(db, seedApplications());
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function cleanupDemoSessions() {
+  const now = Date.now();
+
+  for (const [sessionId, session] of demoSessions) {
+    if (now - session.lastAccess >= DEMO_SESSION_TTL
+        && session.activeRequests === 0) {
+      session.db.close();
+      demoSessions.delete(sessionId);
     }
   }
 }
 
-async function readApplications() {
-  await ensureDatabase();
-  return database.prepare('SELECT * FROM job_applications').all();
+function getDemoSessionId(req) {
+  const cookies = req.headers.cookie || '';
+
+  const match = cookies.match(
+    /(?:^|;\s*)jobwise_demo_session=([a-f0-9-]{36})(?:;|$)/
+  );
+
+  return match ? match[1] : null;
 }
 
-async function findApplication(id) {
-  await ensureDatabase();
-  return database.prepare('SELECT * FROM job_applications WHERE id = ?').get(id);
+function getDemoSession(req, res) {
+  cleanupDemoSessions();
+
+  const existingId = getDemoSessionId(req);
+
+  if (existingId && demoSessions.has(existingId)) {
+    const session = demoSessions.get(existingId);
+    session.lastAccess = Date.now();
+    return session;
+  }
+
+  if (demoSessions.size >= MAX_DEMO_SESSIONS) {
+    return null;
+  }
+
+  const sessionId = randomUUID();
+
+  const session = {
+    db: createDemoDatabase(),
+    lastAccess: Date.now(),
+    activeRequests: 0
+  };
+
+  demoSessions.set(sessionId, session);
+
+  const secure = process.env.NODE_ENV === 'production'
+    ? '; Secure'
+    : '';
+
+  res.setHeader(
+    'Set-Cookie',
+    `jobwise_demo_session=${sessionId}; Path=/; HttpOnly; SameSite=Lax${secure}`
+  );
+
+  return session;
 }
+
+
+
+
+function readApplications(db) {
+  return db.prepare(
+    'SELECT * FROM job_applications'
+  ).all();
+}
+
+function findApplication(db, id) {
+  return db.prepare(
+    'SELECT * FROM job_applications WHERE id = ?'
+  ).get(id);
+}
+
+
+function applySecurityHeaders(res) {
+  const contentSecurityPolicy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'"
+  ].join('; ');
+
+  res.setHeader(
+    'Content-Security-Policy',
+    contentSecurityPolicy
+  );
+
+  res.setHeader(
+    'X-Content-Type-Options',
+    'nosniff'
+  );
+
+  res.setHeader(
+    'X-Frame-Options',
+    'DENY'
+  );
+
+  res.setHeader(
+    'Referrer-Policy',
+    'no-referrer'
+  );
+
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=()'
+  );
+
+  res.setHeader(
+    'Cross-Origin-Resource-Policy',
+    'same-origin'
+  );
+
+  if (IS_PRODUCTION) {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000'
+    );
+  }
+}
+
 
 function json(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -121,20 +374,140 @@ function mimeType(filePath) {
   return ({ '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' })[extension] || 'application/octet-stream';
 }
 
+
+const MAX_REQUEST_BODY_BYTES = 16 * 1024;
+
 async function body(req) {
-  let raw = '';
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1_000_000) throw new Error('Request body is too large.');
+  const contentType = String(
+    req.headers['content-type'] || ''
+  ).split(';')[0].trim().toLowerCase();
+
+  if (contentType !== 'application/json') {
+    const error = new Error(
+      'Content-Type must be application/json.'
+    );
+    error.statusCode = 415;
+    throw error;
   }
-  try { return JSON.parse(raw || '{}'); } catch { throw new Error('Invalid JSON request body.'); }
+
+  const chunks = [];
+  let totalBytes = 0;
+
+  for await (const chunk of req.iterator({
+    destroyOnReturn: false
+  })) {
+    const buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk);
+
+    totalBytes += buffer.length;
+
+    if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+      req.resume();
+
+      const error = new Error('Request body is too large.');
+      error.statusCode = 413;
+      throw error;
+    }
+
+    chunks.push(buffer);
+  }
+
+  const raw = Buffer.concat(chunks).toString('utf8');
+
+  let payload;
+
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    const error = new Error('Invalid JSON request body.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (
+    payload === null ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    const error = new Error(
+      'Request body must be a JSON object.'
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return payload;
 }
+
+
 
 function isValidDate(value) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return false;
+  }
+
+  const parsed = new Date(`${value}T00:00:00Z`);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+
+  return parsed.toISOString().slice(0, 10) === value;
 }
 
+
+
+const APPLICATION_FIELD_LIMITS = Object.freeze({
+  date_applied: 10,
+  company_name: 120,
+  job_id: 80,
+  job_role: 120,
+  location: 120,
+  status: 40,
+  portal_applied: 40,
+  portal_custom: 100,
+  reminder_date: 10
+});
+
+
 function validateApplication(payload) {
+
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    return {
+      value: {},
+      errors: {
+        body: 'Request body must be a JSON object.'
+      }
+    };
+  }
+
+  const typeErrors = {};
+
+  for (const field of Object.keys(APPLICATION_FIELD_LIMITS)) {
+    if (
+      Object.hasOwn(payload, field) &&
+      typeof payload[field] !== 'string'
+    ) {
+      typeErrors[field] = 'Must be a string.';
+    }
+  }
+
+  if (Object.keys(typeErrors).length) {
+    return {
+      value: {},
+      errors: typeErrors
+    };
+  }
+
+
   const value = {
     date_applied: String(payload.date_applied || '').trim(),
     company_name: String(payload.company_name || '').trim(),
@@ -147,6 +520,16 @@ function validateApplication(payload) {
     reminder_date: String(payload.reminder_date || '').trim()
   };
   const errors = {};
+
+  for (const [field, maxLength] of Object.entries(
+    APPLICATION_FIELD_LIMITS
+  )) {
+    if (value[field].length > maxLength) {
+      errors[field] =
+        `Must not exceed ${maxLength} characters.`;
+    }
+  }
+
   ['date_applied', 'company_name', 'job_role', 'location', 'status', 'portal_applied'].forEach((field) => {
     if (!value[field]) errors[field] = 'This field is required.';
   });
@@ -231,59 +614,222 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
+
+function isTrustedRequest(req) {
+  if (!MUTATING_METHODS.has(req.method)) {
+    return true;
+  }
+
+  const fetchSite = req.headers['sec-fetch-site'];
+
+  if (fetchSite === 'cross-site') {
+    return false;
+  }
+
+  const origin = req.headers.origin;
+
+  if (origin !== undefined) {
+    return TRUSTED_ORIGINS.has(origin);
+  }
+
+  const referer = req.headers.referer;
+
+  if (referer !== undefined) {
+    try {
+      return TRUSTED_ORIGINS.has(new URL(referer).origin);
+    } catch {
+      return false;
+    }
+  }
+
+  if (fetchSite !== undefined) {
+    return fetchSite === 'same-origin';
+  }
+
+  // Allow terminal-based and other non-browser API clients.
+  return true;
+}
+
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  applySecurityHeaders(res);
+
+  const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
+
+  let session = null;
+  let db = null;
+
   try {
+    if (
+      pathname.startsWith('/api/') &&
+      !isTrustedRequest(req)
+    ) {
+      return json(res, 403, {
+        message: 'Request origin is not allowed.'
+      });
+    }
+    if (
+      pathname.startsWith('/api/') &&
+      pathname !== '/api/health' &&
+      pathname !== '/api/options'
+    ) {
+      if (DEMO_MODE) {
+        session = getDemoSession(req, res);
+
+        if (!session) {
+          return json(res, 503, {
+            message: 'Demo capacity reached. Please try again later.'
+          });
+        }
+
+        session.activeRequests += 1;
+        db = session.db;
+      } else {
+        db = await ensureDatabase();
+      }
+    }
     if (pathname === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true });
+
+    if (pathname === '/api/session' && req.method === 'GET') {
+      return json(res, 200, {
+        demoMode: DEMO_MODE,
+        sessionTimeoutMinutes: DEMO_MODE
+          ? DEMO_SESSION_TTL / 60000
+          : null,
+        maxApplications: DEMO_MODE
+          ? MAX_DEMO_APPLICATIONS
+          : null
+      });
+    }
+
+
+    if (pathname === '/api/demo/reset' && req.method === 'POST') {
+      if (!DEMO_MODE) {
+        return json(res, 403, {
+          message: 'Reset is only available in demo mode.'
+        });
+      }
+
+      if (session.activeRequests > 1) {
+        return json(res, 409, {
+          message: 'Please wait for pending requests to finish.'
+        });
+      }
+
+      db.exec('BEGIN');
+
+      try {
+        db.exec('DELETE FROM job_applications');
+
+        insertApplicationRows(db, seedApplications());
+
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+
+      return json(res, 200, {
+        message: 'Demo workspace has been reset successfully.'
+      });
+    }
+
+
     if (pathname === '/api/options' && req.method === 'GET') return json(res, 200, { statuses: STATUSES, portals: PORTALS });
-    if (pathname === '/api/dashboard' && req.method === 'GET') return json(res, 200, dashboard(await readApplications()));
+    if (pathname === '/api/dashboard' && req.method === 'GET') return json(res, 200, dashboard(readApplications(db)));
     if (pathname === '/api/reminders/upcoming' && req.method === 'GET') {
-      return json(res, 200, dashboard(await readApplications()).upcoming);
+      return json(res, 200, dashboard(readApplications(db)).upcoming);
     }
     if (pathname === '/api/reminders/due' && req.method === 'GET') {
       const today = dateOnly(new Date());
-      const due = (await readApplications()).filter((item) => item.reminder_date === today && !['Rejected', 'Withdrawn'].includes(item.status)).map(decorate);
+      const due = (readApplications(db)).filter((item) => item.reminder_date === today && !['Rejected', 'Withdrawn'].includes(item.status)).map(decorate);
       return json(res, 200, due);
     }
     if (pathname === '/api/applications' && req.method === 'GET') {
-      const items = queryApplications(await readApplications(), url.searchParams).map(decorate);
+      const items = queryApplications(readApplications(db), url.searchParams).map(decorate);
       return json(res, 200, { items, total: items.length });
     }
+
     if (pathname === '/api/applications' && req.method === 'POST') {
       const { value, errors } = validateApplication(await body(req));
-      if (Object.keys(errors).length) return json(res, 422, { message: 'Please correct the highlighted fields.', errors });
+
+      if (Object.keys(errors).length) {
+        return json(res, 422, {
+          message: 'Please correct the highlighted fields.',
+          errors
+        });
+      }
+
+      // Enforce the demo limit before inserting a record.
+      if (DEMO_MODE) {
+        const { count } = db.prepare(
+          'SELECT COUNT(*) AS count FROM job_applications'
+        ).get();
+
+        if (count >= MAX_DEMO_APPLICATIONS) {
+          return json(res, 409, {
+            message: `Demo mode allows a maximum of ${MAX_DEMO_APPLICATIONS} applications. Delete an existing application or reset your demo workspace.`
+          });
+        }
+      }
+
       const now = new Date().toISOString();
-      const application = { id: randomUUID(), ...value, created_at: now, updated_at: now };
-      await ensureDatabase();
-      database.prepare(`INSERT INTO job_applications
-        (id, date_applied, company_name, job_id, job_role, location, status, portal_applied, portal_custom, reminder_date, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(application.id, application.date_applied, application.company_name, application.job_id, application.job_role, application.location, application.status, application.portal_applied, application.portal_custom, application.reminder_date, application.created_at, application.updated_at);
+
+      const application = {
+        id: randomUUID(),
+        ...value,
+        created_at: now,
+        updated_at: now
+      };
+
+      db.prepare(`
+        INSERT INTO job_applications (
+          id, date_applied, company_name, job_id,
+          job_role, location, status, portal_applied,
+          portal_custom, reminder_date, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        application.id,
+        application.date_applied,
+        application.company_name,
+        application.job_id,
+        application.job_role,
+        application.location,
+        application.status,
+        application.portal_applied,
+        application.portal_custom,
+        application.reminder_date,
+        application.created_at,
+        application.updated_at
+      );
+
       return json(res, 201, decorate(application));
     }
+
     const match = pathname.match(/^\/api\/applications\/([^/]+)(?:\/(status))?$/);
     if (match) {
       const [, id, action] = match;
-      const application = await findApplication(id);
+      const application = findApplication(db, id);
       if (!application) return json(res, 404, { message: 'Application not found.' });
       if (req.method === 'GET' && !action) return json(res, 200, decorate(application));
       if (req.method === 'DELETE' && !action) {
-        database.prepare('DELETE FROM job_applications WHERE id = ?').run(id);
+        db.prepare('DELETE FROM job_applications WHERE id = ?').run(id);
         return json(res, 200, { message: 'Application deleted.' });
       }
       if (req.method === 'PATCH' && action === 'status') {
         const { status } = await body(req);
         if (!STATUSES.includes(status)) return json(res, 422, { message: 'Choose a valid application status.', errors: { status: 'Choose a valid application status.' } });
         const updated_at = new Date().toISOString();
-        database.prepare('UPDATE job_applications SET status = ?, updated_at = ? WHERE id = ?').run(status, updated_at, id);
+        db.prepare('UPDATE job_applications SET status = ?, updated_at = ? WHERE id = ?').run(status, updated_at, id);
         return json(res, 200, decorate({ ...application, status, updated_at }));
       }
       if (req.method === 'PUT' && !action) {
         const { value, errors } = validateApplication(await body(req));
         if (Object.keys(errors).length) return json(res, 422, { message: 'Please correct the highlighted fields.', errors });
         const updated_at = new Date().toISOString();
-        database.prepare(`UPDATE job_applications SET
+        db.prepare(`UPDATE job_applications SET
           date_applied = ?, company_name = ?, job_id = ?, job_role = ?, location = ?, status = ?, portal_applied = ?, portal_custom = ?, reminder_date = ?, updated_at = ?
           WHERE id = ?`).run(value.date_applied, value.company_name, value.job_id, value.job_role, value.location, value.status, value.portal_applied, value.portal_custom, value.reminder_date, updated_at, id);
         return json(res, 200, decorate({ ...application, ...value, updated_at }));
@@ -291,10 +837,51 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname.startsWith('/api/')) return json(res, 404, { message: 'Endpoint not found.' });
     return serveStatic(req, res, pathname);
+
   } catch (error) {
-    console.error(error);
-    return json(res, error.message === 'Invalid JSON request body.' || error.message === 'Request body is too large.' ? 400 : 500, { message: error.message || 'The request could not be completed.' });
+    const allowedErrorCodes = [400, 413, 415];
+
+    const statusCode = allowedErrorCodes.includes(error.statusCode)
+      ? error.statusCode
+      : 500;
+
+    if (statusCode === 500) {
+      console.error(error);
+    }
+
+    if (res.destroyed || res.writableEnded) {
+      return;
+    }
+
+    return json(res, statusCode, {
+      message: statusCode === 500
+        ? 'The request could not be completed.'
+        : error.message
+    });
+  } finally {
+    if (session) {
+      session.activeRequests -= 1;
+      session.lastAccess = Date.now();
+    }
   }
 });
 
-ensureDatabase().then(() => server.listen(PORT, () => console.log(`Job Application Tracker is running at http://localhost:${PORT}`)));
+
+
+async function startServer() {
+  if (!DEMO_MODE) {
+    await ensureDatabase();
+  } else {
+    setInterval(cleanupDemoSessions, 60 * 1000).unref();
+  }
+
+  server.listen(PORT, () => {
+    console.log(`JobWise is running at http://localhost:${PORT}`);
+    console.log(`Mode: ${DEMO_MODE ? 'DEMO' : 'PERSONAL'}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error('Failed to start JobWise:', error);
+  process.exit(1);
+});

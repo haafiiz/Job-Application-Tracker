@@ -6,6 +6,16 @@ Built using vanilla JavaScript, Node.js, and SQLite, JobWise supports persistent
 
 ## Key Features
 
+## Live Demo
+
+**[Launch JobWise](https://jobwise-demo.onrender.com)**
+
+Explore the application using fictional sample data in an isolated,
+temporary workspace. No registration is required.
+
+> Hosted on Render's free tier. The initial request may take longer
+> after periods of inactivity.
+
 ### Dashboard & Analytics
 
 - Total, weekly, and monthly application statistics
@@ -305,7 +315,9 @@ JobWise has undergone functional, integration, API, security, boundary-value, ne
 | Demo reset regression | 12 | 0 |
 | Transaction rollback regression | 15 | 0 |
 | Final personal mode regression | 9 | 0 |
-| **Total** | **36** | **0** |
+| Production browser smoke testing | 10 | 0 |
+| Production CRUD and visitor isolation | 24 | 0 |
+| **Total** | **70** | **0** |
 
 The rollback tests simulate a failure before committing a reset transaction and verify that existing records remain unchanged and database operations continue to function.
 
@@ -313,7 +325,14 @@ Testing was performed using Python scripts, cURL, browser developer tools, and m
 
 ## Production Deployment
 
-The application is designed to be deployed as a Node.js web service on Render.
+JobWise is deployed as a Node.js web service on Render's free tier.
+
+- Live URL: https://jobwise-demo.onrender.com
+- Runtime: Node.js 26.4.0
+- Deployment branch: main
+- Application mode: Public Demo
+- Health check endpoint: `/api/health`
+- Automatic deployment on Git commits
 
 ### Build Command
 
@@ -375,7 +394,12 @@ The project also demonstrates my hands-on experience with:
 
 ## Project Status
 
-Core implementation and local regression testing completed. Public demo deployment is pending.
+**Live — Version 1.0.0**
+
+Core implementation, local regression testing, production deployment,
+and production smoke testing completed.
+
+The public demo is available for interactive exploration.
 
 ## Author
 
